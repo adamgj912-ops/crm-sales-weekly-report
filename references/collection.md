@@ -34,7 +34,7 @@
 const {collectDay} = await import('/实际Skill目录/scripts/calendar.mjs');
 const result = await collectDay(page, {
   expectedTotal: verifiedTotal, pageSize: verifiedPageSize, dayHeading: verifiedHeading,
-  onPage: async data => { /* 保存本次账号隔离目录 */ }
+  onPage: async data => { /* 保存本次运行隔离目录 */ }
 });
 // result.rows 含状态与事项原文；不包含未读到的详情字段。
 ```
@@ -51,7 +51,7 @@ const result = await collectDay(page, {
 
 ## 证据与核验清单
 
-工作区每账号每次运行单独目录，保存精简事实、manifest 和校验结果，不把业务数据放入 Skill。缓存只复用字段映射与菜单路线，每次检查当前账号、可见范围和页面结构；不跨账号复用记录，不默认增量抓取能捕获修改/删除/补录。
+工作区每次运行使用新目录，保存精简事实、manifest 和校验结果，不把业务数据放入 Skill。缓存只复用字段映射与菜单路线，每次检查登录、可见范围和页面结构，不核验账号归属；不跨运行复用业务记录，不默认增量抓取能捕获修改/删除/补录。
 
 `manifest.json` 顶层：
 - `account_key`：无姓名隔离标识；`scope_verified`：已核对；`start`,`cutoff`：带时区的 ISO 时间。
