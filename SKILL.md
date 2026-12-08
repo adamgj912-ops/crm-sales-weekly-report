@@ -16,7 +16,7 @@ description: 使用 ego 浏览器只读访问 crm.wpglb.com，首次引导安装
 1. 运行 `ego-browser skill`。缺少命令或无法启动时读 [安装指引](references/install.md)。已有 ego 就跳过安装。需要本机工具执行能力；没有时说明限制，不声称浏览器已连接。
 2. 首次或环境变化时读 [首次校验与复用](references/validation.md)。每次浏览器工作读 [ego 操作](references/ego-operations.md)，并以当前 CLI 输出为准；不要求另装 ego Skill。
 3. 先读 [采集执行与完成门禁](references/collection.md) 的默认快速执行路线，使用现成日程采集脚本并建立覆盖清单；按需查 [CRM 字段说明](references/crm.md)。不重写临时采集器、不默认逐条开详情、不重复遍历同一查询。历史实测不能替代当前验证。
-4. 依照 [周报格式与口径](references/report.md) 组织输出。
+4. 依照 [周报格式与口径](references/report.md) 组织输出并执行正文检查。“下周规划”默认必须分列“CRM 已记录的安排”和“AI 建议（待确认）”；建议依据本轮事实生成，不扩大查询，事实不足则说明，不能静默省略。
 
 ## 一次完整运行
 
