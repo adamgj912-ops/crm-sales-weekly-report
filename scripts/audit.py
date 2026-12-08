@@ -17,7 +17,16 @@ def audit(data):
         if start > cutoff: fail('invalid period')
     except (KeyError, ValueError, TypeError):
         fail('missing/invalid timezone-aware period'); start = cutoff = None
-    if not data.get('account_key') or not data.get('scope_verified'): fail('identity/scope unverified')
+    mode = data.get('report_mode')
+    if mode not in ('weekly', 'historical_audit'): fail('missing/invalid report mode')
+    if mode == 'weekly':
+        scope = data.get('open_items_scope')
+        if scope not in ('direct_open_list', 'period_related'): fail('missing/invalid open items scope')
+        if scope == 'period_related' and not str(data.get('scope_disclosure') or '').strip():
+            fail('period-related scope requires report disclosure')
+    if mode == 'historical_audit' and not data.get('historical_audit_requested'):
+        fail('historical audit requires explicit request evidence')
+    if not data.get('account_key') or not data.get('scope_verified'): fail('run/scope unverified')
     sources = data.get('sources', [])
     covered = set()
     for source in sources:
