@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {planDays,reconcile,collectDay} from './calendar.mjs';
+const options={start:'2026-12-07',end:'2026-12-08',nextStart:'2026-12-14',nextEnd:'2026-12-20',openTotal:0};
+const days=[{date:'2026-12-01',count:5},{date:'2026-12-07',count:25},{date:'2026-12-09',count:1},{date:'2026-12-14',count:0}];
+assert.equal(planDays(days,options).length,2);
+assert.equal(planDays(days,{...options,openTotal:null}).length,3);
+assert.equal(planDays(days,{...options,openTotal:2}).length,3);
+assert.deepEqual(reconcile([{total:0,rows:[],next:false}]),[]);
+assert.throws(()=>reconcile([{total:2,rows:[1],next:false}]),/INCOMPLETE/);
+assert.throws(()=>reconcile([{total:2,rows:[1],next:true},{total:2,rows:[1],next:false}]),/REPEATED/);
+assert.throws(()=>reconcile([{total:2,rows:[1],next:true},{total:3,rows:[2],next:false}]),/TOTAL_CHANGED/);
+let calls=[];let index=0;
+const page={waitForFunction:async()=>calls.push('wait'),evaluate:async(fn)=>fn.name==='readCalendarPage'?[{total:2,rows:[{status:'已完成',text:'A'}],next:true},{total:2,rows:[{status:'待完善',text:'B'}],next:false}][index]:String(index),click:async()=>{calls.push('next');index++;}};
+const result=await collectDay(page,{expectedTotal:2,pageSize:1,dayHeading:"fixture"});assert.equal(result.total,2);assert.deepEqual(calls,['wait','next','wait']);
+console.log('8 calendar cases passed; no detail calls for complete list fields');

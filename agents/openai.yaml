@@ -1,0 +1,4 @@
+interface:
+  display_name: "CRM 销售周报"
+  short_description: "通过 ego 只读采集当前账号可见的 CRM 数据，校验后生成销售周报"
+  default_prompt: "使用 $crm-sales-weekly-report 检查 ego 和 CRM 登录状态，汇总当前账号可见数据，生成本周销售周报。"
