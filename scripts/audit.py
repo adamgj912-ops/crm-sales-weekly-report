@@ -1,7 +1,8 @@
 """Offline completeness gate. JSON stdin/file -> JSON stdout; no CRM/network access."""
 import argparse
 import json
-from datetime import datetime
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 
 REQUIRED = {'followups', 'new_records', 'stage_changes', 'open_items', 'future_tasks'}
 
@@ -28,15 +29,30 @@ def audit(data):
         fail('historical audit requires explicit request evidence')
     if not data.get('account_key') or not data.get('scope_verified'): fail('run/scope unverified')
     sources = data.get('sources', [])
-    covered = set()
+    by_name = {}
+    bad = set()
+    counts_by_source = Counter()
+    keys = {}
+    event_keys = {}
+    balances = {}
+    global_problem = bool(issues)
     for source in sources:
         name = source.get('name', '?')
+        before = len(issues)
+        if not name or name == '?' or name in by_name:
+            fail(f'{name}: invalid/duplicate source')
+            global_problem = True
+        by_name[name] = source
         status = source.get('status')
         if status == 'not_visible':
-            if not source.get('evidence'): fail(name + ': scope exclusion lacks evidence')
-            else: covered.update(source.get('covers', []))
+            if not source.get('evidence'):
+                fail(name + ': scope exclusion lacks evidence')
+                bad.add(name)
             continue
-        if status != 'complete': fail(name + ': incomplete')
+        if status != 'complete':
+            fail(f"{name}: {status} {source.get('evidence','')}")
+            bad.add(name)
+            continue
         if not source.get('evidence'): fail(name + ': missing source evidence')
         pages = source.get('pages', [])
         total = source.get('total')
@@ -45,30 +61,80 @@ def audit(data):
         fingerprints = [p.get('fingerprint') for p in pages]
         if any(not f for f in fingerprints) or len(fingerprints) != len(set(fingerprints)):
             fail(name + ': repeated/unidentified pages')
-        if not pages or not pages[-1].get('last'): fail(name + ': last page unverified')
+        if not pages or pages[-1].get('last') is not True or any(p.get('last') for p in pages[:-1]):
+            fail(name + ': invalid last page')
         counts = [p.get('count') for p in pages]
         if any(type(c) is not int or c < 0 for c in counts): fail(name + ': invalid counts')
         elif total is not None and (type(total) is not int or sum(counts) != total): fail(name + ': count mismatch')
-        if not source.get('filters_verified'): fail(name + ': filters unverified')
-        if status == 'complete': covered.update(source.get('covers', []))
-    for category in sorted(REQUIRED-covered): fail('uncovered: ' + category)
+        if source.get('filters_verified') is not True: fail(name + ': filters unverified')
+        if len(issues) != before: bad.add(name)
     records = data.get('records', [])
-    ids, duplicates = set(), []
     for i, record in enumerate(records):
-        if not record.get('source') or not record.get('evidence'): fail(f'record {i}: missing evidence')
-        key = (record.get('source'), record.get('id'))
-        if record.get('id'):
-            if key in ids: duplicates.append(i)
-            ids.add(key)
-        elif not record.get('fallback_key'): fail(f'record {i}: no identity')
-        if record.get('weekly_fact'):
+        before = len(issues)
+        name = record.get('source')
+        if name not in by_name:
+            fail(f'record {i}: unknown source')
+            global_problem = True
+            continue
+        if by_name[name].get('status') == 'not_visible' or not record.get('evidence'):
+            fail(f'record {i}: invalid evidence')
+        counts_by_source[name] += 1
+        field = 'id' if record.get('id') else 'fallback_key'
+        identity = str(record.get(field) or '').strip()
+        if not identity: fail(f'record {i}: no identity')
+        key = (by_name[name].get('namespace',name),field,identity)
+        if key in keys:
+            fail(f'record {i}: duplicate {field}')
+            bad.add(keys[key])
+        keys[key] = name
+        event_key = record.get('event_key')
+        if event_key:
+            if event_key in event_keys:
+                fail(f'record {i}: duplicate event')
+                bad.add(event_keys[event_key])
+            event_keys[event_key] = name
+        if type(record.get('weekly_fact')) is not bool:
+            fail(f'record {i}: missing weekly_fact')
+        elif record['weekly_fact']:
             try:
-                event = date(record['event_at'])
-                if start is None or not start <= event <= cutoff: fail(f'record {i}: outside period')
+                raw = record['event_at']
+                if len(raw) == 10:
+                    event = datetime.strptime(raw,'%Y-%m-%d').replace(tzinfo=timezone(timedelta(hours=8)))
+                    end = event + timedelta(days=1,seconds=-1)
+                else:
+                    event = end = date(raw)
+                if start is None or not start <= event <= end <= cutoff: fail(f'record {i}: outside period')
             except (KeyError, ValueError, TypeError): fail(f'record {i}: event time unverified')
             if record.get('status') in ('草稿','作废'): fail(f'record {i}: excluded status')
-    if duplicates: fail('duplicate stable IDs: ' + str(duplicates))
+        if len(issues) != before: bad.add(name)
+    groups = defaultdict(set)
+    for name, src in by_name.items():
+        status = src.get('status')
+        if status == 'complete' and name not in bad:
+            raw = sum(p['count'] for p in src['pages'])
+            kept = counts_by_source[name]
+            omitted = src.get('omitted', [])
+            for item in omitted:
+                if (not str(item.get('reason') or '').strip() or
+                    item.get('kind') not in ('excluded','duplicate') or
+                    (item.get('kind') == 'duplicate' and item.get('ref') not in event_keys)):
+                    fail(name + ': unexplained omission')
+                    bad.add(name)
+            if kept + len(omitted) != raw:
+                fail(f'{name}: read {raw}, saved {kept}, omitted {len(omitted)}')
+                bad.add(name)
+            balances[name] = dict(read=raw,kept=kept,omitted=len(omitted))
+        for category in src.get('covers',[]):
+            groups[category].add('blocked' if name in bad else status)
+    categories = {}
+    for category in sorted(REQUIRED):
+        states = groups[category]
+        if not states: fail('uncovered: ' + category)
+        categories[category] = ('blocked' if global_problem or not states or 'blocked' in states
+                                else 'complete' if 'complete' in states else 'not_visible')
+    if not any(s.get('status')=='complete' for s in sources): fail('no readable source')
     return {'complete': not issues, 'issues': issues, 'records': len(records),
+            'categories': categories, 'balances': balances,
             'note': '结构校验不证明来源真实、语义正确或模块发现完整；仍须核对原文与范围。'}
 
 if __name__ == '__main__':

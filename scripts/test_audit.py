@@ -53,4 +53,57 @@ class AuditTests(unittest.TestCase):
     def test_no_zone(self):
         self.data['cutoff']='2026-12-08T11:01:27';self.assertFalse(audit(self.data)['complete'])
 
+    def test_dropped_rows(self):
+        src=self.data['sources'][0]
+        src.update(total=41,pages=[dict(number=n,count=c,fingerprint=str(n),last=n==3)
+                                  for n,c in enumerate([20,20,1],1)])
+        self.data['records']=[]
+        self.assertFalse(audit(self.data)['complete'])
+
+    def test_unknown_source(self):
+        self.data['records'][0]['source']='other'
+        self.assertFalse(audit(self.data)['complete'])
+
+    def test_duplicate_without_id(self):
+        r=self.data['records'][0]
+        r.pop('id')
+        r['fallback_key']='fixture|A|12-07|X|quote'
+        self.data['records'].append(r.copy())
+        s=self.data['sources'][0]
+        s['total']=s['pages'][0]['count']=2
+        self.assertFalse(audit(self.data)['complete'])
+
+    def test_no_fact_marker(self):
+        self.data['records'][0].pop('weekly_fact')
+        self.assertFalse(audit(self.data)['complete'])
+
+    def test_cross_module(self):
+        r=self.data['records'][0]
+        r['event_key']='visit:18'
+        self.data['sources'].append(dict(self.data['sources'][0],name='calendar'))
+        self.data['records'].append(dict(r,source='calendar'))
+        self.assertFalse(audit(self.data)['complete'])
+        self.data['records'].pop()
+        self.data['sources'][1]['omitted']=[dict(kind='duplicate',reason='same visit',ref='visit:18')]
+        self.assertTrue(audit(self.data)['complete'])
+
+    def test_partial(self):
+        self.data['sources'].append(dict(name='history',status='blocked',covers=['stage_changes']))
+        result=audit(self.data)
+        self.assertEqual(result['categories']['stage_changes'],'blocked')
+        self.assertEqual(result['categories']['followups'],'complete')
+
+    def test_invisible(self):
+        self.data['sources'][0]['status']='not_visible'
+        self.data['records']=[]
+        self.assertFalse(audit(self.data)['complete'])
+
+    def test_omission_must_explain(self):
+        self.data['records']=[]
+        s=self.data['sources'][0]
+        s['omitted']=[dict(kind='excluded',reason='')]
+        self.assertFalse(audit(self.data)['complete'])
+        s['omitted'][0]['reason']='draft'
+        self.assertTrue(audit(self.data)['complete'])
+
 if __name__=='__main__': unittest.main()
