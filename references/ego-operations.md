@@ -1,51 +1,44 @@
-# ego 操作指南
+# ego 只读会话
 
-每次先执行 `ego-browser skill` 并读到 `[ego-browser:skill] end of guide`；输出截断时保存到工作区临时文件分段读取。下面是 v2.2.1 已验证的基础写法，当前版本有变化则以运行时指南为准。不要导入 Playwright，不猜测 locator/context 等其他库方法。
+每次先执行 `ego-browser skill`，读完运行时指南。下面按 ego v2.3.1 编写。旧版只能按实际指南调整任务空间创建、续接和交接语法。无任务页归属信息、Fetch 请求拦截或事件读取能力时停止采集，不能直接操作页面代替。
 
-## 创建与读取
+## 首页与登录
 
-在 shell 中运行；PowerShell 可把代码放入 `ego-browser nodejs -e '…'`，根据 shell 正确转义；较长代码可通过标准输入传入。
+同一目标只用一个空间。首次用 createTaskSpace("CRM 销售周报")，仅在新建的专用 p1 上打开 https://crm.wpglb.com/，检查登录状态。后续用 useTaskSpace 续接。不得控制或关闭他人创建的标签。仅为本人登录、扫码或验证码调用 task.handOff() 并等待本人确认。依照当前指南接回后再次核对登录，已登录不核验姓名。用户接手、失去控制或错误时立即停下，不能换空间绕过。
 
-```bash
-ego-browser nodejs <<'EOF'
-const task = await taskSpace("CRM 销售周报");
-const page = task.page("p1");
-console.log({ spaceId: task.spaceId });
-await page.goto("https://crm.wpglb.com");
-console.log(await page.snapshot());
-EOF
-```
+## 采集
 
-记住实际 spaceId，一个目标复用同一空间，不因错误新建。每个命令是新 Node 进程，JS 变量不保留，但空间和页面标签保留。后续用 `await taskSpace(实际ID)` 和实际页面标签续接；跨回复还要依当前指南核对空间 ownership 并 claim/takeOver，不能直接抢用户空间。不要检查或切换浏览器 profile，除非用户明确指定。
+每轮业务操作必须在同一 withReadOnly 回调里完成，禁止并发或嵌套控制同一个页面，所有动作逐个 await。页面加载完成才退出回调。回调外不保留 page，不能直接使用原始页面点击、执行任意脚本或发请求。专用页在结束前会设置临时网络阻断，下一次进入拦截后恢复。无需把该页留给用户。
 
-## 页面操作
+~~~js
+const task = await useTaskSpace("CRM 销售周报");
+const {withReadOnly}=await import('/实际Skill目录/scripts/readonly.mjs');
+await withReadOnly(task, async page=>{
+  const view=await page.snapshot();
+  // 先检查当前页面，按实际可见控件选择后续动作。仅输出必要片段。
+  console.log(view.split("navigation")[0].slice(0,1200));
+});
+~~~
 
-- 先 snapshot 确定控件，再 `page.click("@实际ref")`、`page.fill(...)` 或 `page.selectOption(...)`。页面变化后重新观察，ref 不能持久化到本机操作说明。
-- 用现有页面观察到的标识调用 `waitForSelector` / `waitForURL` 等等待明确结果；CRM 实测筛选按钮叫“搜索”，不能凭经验等待“查询”。点击成功不代表页面加载完成。
-- 长页面用 `snapshot({scope:"full_page"})`，详情用 `snapshot({scope:"subtree",root:"@实际ref"})`；全文截断就缩小范围或分段读取，不能把截断当没有更多记录。
-- `page.evaluate()` 可以只读提取已呈现 DOM，但需先确认表格结构；虚拟列表、固定列和分页会使当前 DOM 不完整。不要访问浏览器登录存储或猜测业务接口。
-- 日期字段先检查标签和控件，填写后核对显示值再点击搜索。多同名按钮用当前 ref 消除歧义。
-- 每页读取后点击实际“下一页”，等待页码或首条记录变化，直到已核对末页；指纹不变时检查是否仍加载或翻页失败。
-- 优先语义操作；不调用系统全局鼠标键盘，不用剪贴板复制业务数据。不主动要求真人进行打字或窗口焦点验收；发生实际干扰或用户接管时停止相关操作。
+先用 page.snapshot() 确认目标，再按下表调用。页面变化后检查新状态。遇同名菜单以父级及实际可见项确认，不能猜测索引。使用 page.waitText('目标文字') 等可见信号并核对加载结果，正文中已有的同名文字不能作唯一依据。
 
-## 登录与接手
+| 目标 | 回调内调用（均需 await） |
+|---|---|
+| 菜单 | page.action('menu','线索管理')，再 page.action('menu','个人跟进',0)，同名项索引从 0 开始 |
+| 名称和代码 | page.filter('corporateName',名称)，也支持 customerCode 和 customerName，仅用于列表查询表单 |
+| 日期与搜索 | page.action('dateStart','',日期控件索引)，再依次用 page.action('date','YYYY-MM-DD') 点击起止日并核对，最后 page.action('search') |
+| 跟进次数 | page.followDetails(本页行号)，从 1 开始，检查唯一非零数字按钮。进入后比对客户编号或公司名称，不匹配立即停用该条 |
+| 详情与历史 | page.action('tab','跟进记录')，再 page.action('expand','跟进详情_1')，按当前折叠项名称展开。还支持历史记录、线索跟进记录、基本资料。页面可能记住上次页签 |
+| 日程 | page.action('department',部门名称)、page.action('month','上个月'或'下个月')、page.action('day',日期按钮名称)、page.action('tab','个人跟进'或'陪同拜访') |
+| 日程详情 | page.action('calendarDetail','',卡片索引)，从 0 开始，核实客户与时间后读取。page.action('closeDetail') 关闭 |
+| 翻页 | page.action('nextTable') 或 page.action('nextCalendar')，续读指定页用 tablePage 或 calendarPage 及页码字符串 |
 
-需要本人登录、扫码、验证码或权限提示时：
+按 collection.md 给现有采集器传受限 page。page.evaluate 和 waitForFunction 仅接受包内已登记的读取函数。禁止直接调用 Fetch、网络接口、CDP、原始点击、键盘、坐标、导出和上传。仅由只读模块在专用页内使用 CDP 的请求暂停和阻断能力。不保存请求头、原始事件、凭证或请求体。
 
-```js
-const task = await taskSpace(实际ID);
-await task.handOff();
-```
+## 边界与收尾
 
-告知用户在哪个页面完成什么，停止浏览器操作且不调用 finish。本人确认后按当前指南 `takeOverTaskSpace(实际ID)`，检查 userPage，必要时 adopt，再检查登录和页面状态；已登录直接继续，不追加账号归属确认。用户主动接管时同样停止。
+发生 READ_ONLY_INTERCEPTION_FAILED 时立即停用该专用页，不重试、不解除网络阻断、不复用该页面的未核实数据，按照 ego 运行时故障流程处理。业务查询或未知数据请求被拒时该轮不算成功，不能按零记录处理。已识别的外部日志和图标请求也会被拦截，但不影响报告完整性判断。
 
-## 正常收尾
+仅放行匹配站点、资源类型、请求方式和路径的已核对读取请求，包含部分查询 POST。其他请求拦截。业务请求被拒时丢弃受影响的未核实结果，记录具体缺口。无权限、登录失效和保护不可用分开报告。禁止自行把被拒地址加入清单，新增业务查询需要独立核验其只读用途。
 
-确定结果已读取后，在单独的最后一条脚本中执行：
-
-```js
-const task = await taskSpace(实际ID);
-await task.finish({ keep: [] });
-```
-
-只在结果必须留给本人或本人要求时保留对应页面。不能关闭其他用户页面；错误或交接暂停不调用 finish。结束后不再操作本轮空间。
+保护覆盖本次会话的专用页和浏览器实际交给拦截器的请求，不覆盖登录、其他页面、独立进程、直接绕开 Skill 的操作或服务端权限。正常读完后在单独的最后一轮用 await task.finish({keep:[]}) 收尾。

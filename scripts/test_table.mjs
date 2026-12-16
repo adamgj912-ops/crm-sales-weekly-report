@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {withReadOnly} from './readonly.mjs';
 import {collectTable,extractTable,validatePages} from './table.mjs';
 function fixture(headers,rows) {
  globalThis.document={querySelectorAll(selector){return selector==='head'?[{querySelectorAll:()=>headers.map(textContent=>({textContent}))}]:[{querySelectorAll:()=>rows.map(row=>({children:row.map(textContent=>({tagName:'TD',textContent}))}))}];}};
@@ -17,11 +18,13 @@ assert.deepEqual(validatePages([{number:1,rows:[],last:true}],0),{pages:1,rows:0
 const opts={fields:cfg.fields,total:2,size:1,runId:'run-1',queryKey:'module-A/week-1'};
 const saved=[];
 let pageNumber=1;
-const page={
+const raw={
+  url:async()=>'https://crm.wpglb.com/',cdp:async()=>{},events:async()=>[],
   waitForFunction:async (_,args)=>assert.equal(args.number,pageNumber),
-  evaluate:async fn=>fn===extractTable?[{customer:String(pageNumber),owner:'X'}]:pageNumber===2,
+  evaluate:async (fn,arg)=>fn.name==='tableReady'?arg.number===pageNumber:fn===extractTable?[{customer:String(pageNumber),owner:'X'}]:pageNumber===2,
   click:async()=>{throw Error('interrupted')}
 };
+await withReadOnly({tabs:async()=>[{label:'p1',openedBy:'agent',url:await raw.url()}],page:()=>raw},async page=>{
 await assert.rejects(collectTable(page,{...opts,onPage:async p=>saved.push(p)}),/interrupted/);
 assert.equal(saved.length,1);
 for(const change of [{queryKey:'module-B/week-1'},{runId:'run-2'},{queryKey:''},
@@ -33,3 +36,4 @@ const complete=await collectTable(page,{...opts,resume:saved});
 assert.deepEqual(complete.map(p=>p.rows[0].customer),['1','2']);
 await assert.rejects(collectTable(null,{...opts,resume:complete,queryKey:'module-A/week-2'}),/INVALID_CHECKPOINT/);
 console.log('table: extraction, pagination, interruption, resume and query isolation passed');
+});

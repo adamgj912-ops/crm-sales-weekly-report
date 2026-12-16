@@ -1,5 +1,5 @@
 // Read-only ego calendar adapter. Select a verified department/day before calling.
-// No imports, profiles, storage, credentials, direct APIs or business mutations.
+import {guarded} from './readonly.mjs';
 export function readCalendarPage(query={}) {
   const tabs = [...document.querySelectorAll('[role=tab]')];
   const active = tabs.find(x => x.getAttribute('aria-selected') === 'true');
@@ -45,6 +45,7 @@ export function reconcile(pages) {
 
 export async function collectDay(page, {expectedTotal, pageSize=10, dayHeading, tab, department, personal=false,
   previousRows, resume=[], onPage = async()=>{}} = {}) {
+  guarded(page);
   if(!Number.isInteger(expectedTotal)||expectedTotal<0||!dayHeading||!tab||Boolean(department)===personal||
      !Number.isInteger(pageSize)||pageSize<1) throw Error('VERIFIED_QUERY_REQUIRED');
   const query={dayHeading,tab,department,personal};
@@ -53,17 +54,7 @@ export async function collectDay(page, {expectedTotal, pageSize=10, dayHeading, 
   if(pages.some((p,i)=>p.scope!==scope||p.number!==i+1||p.total!==expectedTotal||!p.next||
         p.rows.length!==pageSize||!p.fingerprint)) throw Error('INVALID_CHECKPOINT');
   for(let n=pages.length;n<Math.max(1,Math.ceil(expectedTotal/pageSize));n++) {
-    await page.waitForFunction(({total,size,number,heading,previous})=>{
-      if(![...document.querySelectorAll('h1,h2,h3,h4')].some(x=>x.textContent.trim()===heading)) return false;
-      const active=document.querySelector('[role=tab][aria-selected="true"]');
-      const match=active?.textContent.match(/\((\d+)\)/);
-      if(!match||Number(match[1])!==total) return false;
-      const rows=[...document.querySelectorAll('article')];
-      if(rows.length!==Math.min(size,Math.max(0,total-(number-1)*size))) return false;
-      const current=document.querySelector('.ant-pagination-item-active');
-      if(total>size&&current?.textContent.trim()!==String(number)) return false;
-      return !document.querySelector('.ant-spin-spinning') && (!total || previous==null||rows.map(x=>x.innerText).join('\n')!==previous);
-    },{total:expectedTotal,size:pageSize,number:n+1,heading:dayHeading,previous:n?pages[n-1].fingerprint:previousRows},{timeout:10000});
+    await page.waitForFunction(calendarReady,{total:expectedTotal,size:pageSize,number:n+1,heading:dayHeading,previous:n?pages[n-1].fingerprint:previousRows});
     const data=await page.evaluate(readCalendarPage,query);
     if(data.total!==expectedTotal || data.number!==n+1 || data.rows.length!==Math.min(pageSize,expectedTotal-n*pageSize)
        || (n===0 && expectedTotal && data.fingerprint===previousRows)) throw Error('CALENDAR_CHANGED');
@@ -72,9 +63,21 @@ export async function collectDay(page, {expectedTotal, pageSize=10, dayHeading, 
     pages.push(data); await onPage({number:n+1,...data});
     if(!data.next) return {rows:reconcile(pages),pages:pages.length,total:data.total};
     if((n+1)*pageSize>=expectedTotal) throw Error('EXTRA_PAGE');
-    await page.click('li[title="下一页"] button');
+    await page.action('nextCalendar');
   }
   throw Error('PAGE_LIMIT_REACHED');
+}
+
+export function calendarReady({total,size,number,heading,previous}) {
+  if(![...document.querySelectorAll('h1,h2,h3,h4')].some(x=>x.textContent.trim()===heading)) return false;
+  const active=document.querySelector('[role=tab][aria-selected="true"]');
+  const match=active?.textContent.match(/\((\d+)\)/);
+  if(!match||Number(match[1])!==total) return false;
+  const rows=[...document.querySelectorAll('article')];
+  if(rows.length!==Math.min(size,Math.max(0,total-(number-1)*size))) return false;
+  const current=document.querySelector('.ant-pagination-item-active');
+  if(total>size&&current?.textContent.trim()!==String(number)) return false;
+  return !document.querySelector('.ant-spin-spinning') && (!total || previous==null||rows.map(x=>x.innerText).join('\n')!==previous);
 }
 
 // Plan only: never declares a source complete. Supply parsed ISO local dates from verified UI.
@@ -139,6 +142,7 @@ export async function checkpointDay(page, dir, opts, locate) {
     if(rows.length!==opts.expectedTotal) throw Error('CHECKPOINT_TOTAL');
     return {rows,pages:pages.length,total:rows.length};
   }
+  guarded(page);
   if(pages.length) await locate(pages.length+1);
   return collectDay(page,{...opts,resume:pages,onPage:async data=>{
     pages.push(data);

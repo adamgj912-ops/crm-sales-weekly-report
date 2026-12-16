@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {withReadOnly} from './readonly.mjs';
 import {planDays,reconcile,collectDay,readCalendarPage,weeklyWindow,checkpointDay,monthPlan} from './calendar.mjs';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -24,8 +25,12 @@ globalThis.document={
   querySelector:s=>s.includes('role=tab')?tab:s.includes('active')?{textContent:String(index)}:
     s.includes('下一页')?{classList:{contains:()=>index===2}}:null
 };
-const page={waitForFunction:async(fn,args)=>{if(!fn(args)) throw Error('WAIT')},
-  evaluate:async(fn,args)=>fn(args),click:async()=>{index++}};
+let interrupted=false;
+const raw={url:async()=>'https://crm.wpglb.com/',cdp:async()=>{},events:async()=>[],
+  waitForFunction:async(fn,args)=>{if(!fn(args)) throw Error('WAIT')},
+  evaluate:async(fn,args)=>{const result=fn(args);if(result===false)throw Error('WAIT');return result},
+  click:async()=>{if(interrupted) throw Error('interrupted');index++}};
+await withReadOnly({tabs:async()=>[{label:'p1',openedBy:'agent',url:await raw.url()}],page:()=>raw},async page=>{
 assert.throws(()=>readCalendarPage({...query,tab:'陪同拜访'}),/SCOPE/);
 assert.throws(()=>readCalendarPage({...query,department:'dept'}),/SCOPE/);
 await assert.rejects(collectDay(page,{...query,previousRows:'待完善\n1\n查看详情\n完善跟进'}),/WAIT/);
@@ -34,11 +39,14 @@ assert.deepEqual(result.rows.map(r=>r.text),['待完善\n1','待完善\n2']);
 const dir=await mkdtemp(join(tmpdir(),'calendar-test-'));
 try {
   index=1;
-  await assert.rejects(checkpointDay({...page,click:async()=>{throw Error('interrupted')}},dir,query),/interrupted/);
+  interrupted=true;
+  await assert.rejects(checkpointDay(page,dir,query),/interrupted/);
+  interrupted=false;
   const resumed=await checkpointDay(page,dir,query,async number=>{assert.equal(number,2);index=number});
   assert.deepEqual(resumed,result);
   assert.deepEqual(await checkpointDay(null,dir,query),result);
 } finally {await rm(dir,{recursive:true,force:true})}
+});
 const buttons=Array.from({length:31},(_,i)=>({getAttribute:()=> '2026年12月'+(i+1)+'日日程',
   innerText:String(i+1)+(i===6?'\n待完善\n1\n已完成\n2':'')}));
 globalThis.document={body:{innerText:'个人本月总日程\n3'},querySelector:()=>null,querySelectorAll:s=>s.startsWith('button')?buttons:[]};
