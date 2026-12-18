@@ -4,7 +4,34 @@
 
 ## 首页与登录
 
-同一目标只用一个空间。首次用 createTaskSpace("CRM 销售周报")，仅在新建的专用 p1 上打开 https://crm.wpglb.com/，检查登录状态。后续用 useTaskSpace 续接。不得控制或关闭他人创建的标签。仅为本人登录、扫码或验证码调用 task.handOff() 并等待本人确认。依照当前指南接回后再次核对登录，已登录不核验姓名。用户接手、失去控制或错误时立即停下，不能换空间绕过。
+安装检查和每次生成周报都先在后台检查登录。一个目标只用一个任务空间。首次用 createTaskSpace("CRM 销售周报")，仅在新建的专用 p1 打开 https://crm.wpglb.com/，后续用 useTaskSpace 续接。不得控制或关闭普通窗口或他人的标签。用户主动接手、失去控制或操作出错时立即停下，不能换空间绕过。
+
+在进入 withReadOnly 之前，使用已创建的 task 执行下列检查。Windows 绝对路径用正斜杠。只输出状态，不打印登录表单。
+
+~~~js
+const {pathToFileURL}=await import('node:url');
+const {checkLogin}=await import(pathToFileURL('/实际Skill目录/scripts/login.mjs').href);
+console.log(await checkLogin(task));
+~~~
+
+- ready 表示已看到 CRM 导航。保持后台运行，不弹窗、不确认姓名。仅安装时收尾，周报请求继续采集。
+- uncertain 表示证据不足。若页面还在加载，等首页导航或登录表单出现后复查一次。错误页、空白页或仍不明确时说明原因，不能推定已登录或反复弹窗。
+- open_window 表示已调用 handOff。结束本轮浏览器调用，立即从本机终端执行下面对应系统的脚本。不要再操作任务页。
+
+### 本人登录
+
+在技能根目录执行一次，使用普通 ego 窗口，不调用系统默认浏览器。只打开固定 CRM 首页。不要复制登录信息，也不要代输密码、验证码或扫码。
+
+- Windows 按安装指引，在公司策略允许时用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\login-windows.ps1" -Open`，只作用于当前进程。若策略禁止脚本则用下方手动入口。
+- macOS 用 `sh scripts/login-macos.sh --open`。
+
+CRM_WINDOW_REQUESTED 仅表示已请求打开。提示本人「请在 ego 新窗口登录 CRM，完成后回这里回复‘已登录’。没看到窗口时，切到 ego，按 Ctrl+L（Mac 用 Command+L），输入 https://crm.wpglb.com/ 并回车。」脚本受阻或没有窗口时直接提供手动打开方式，不能声称已弹出。无需本人寻找右上角的任务入口。多配置时确保普通窗口和任务使用同一 ego 配置，无法确定时请本人在对应配置手动打开。
+
+本人确认后按指南用 takeOverTaskSpace 接回同一个空间，重新导入 checkLogin，调用 `await checkLogin(task,{recheck:true})` 重新访问专用页首页。仅 ready 才能继续。后续复查（含加载中、本人手动登录后）一律用 `await checkLogin(task,{recheck:true,refresh:false})`，不再刷新或开窗。
+
+login_not_shared 表示已再次交还控制。若普通窗口已登录，告知「普通窗口的登录还没同步。请点击 ego 右上角的数字，选择‘CRM 销售周报’，在该页面登录后回复‘已登录’。」本人确认后接回原空间复查，仍失败时停止并明确缺口。
+
+上述刷新仅适用于尚未进入只读保护的专用首页。采集中遇到明确登录失效时停止本轮，不复用旧记录。仅在运行指南允许、仍持有控制且保护未失效时，交还控制并用上述普通窗口登录。已被只读保护阻断的页面不能刷新或手动解除阻断，要求本人登录后重新发起周报。拦截故障、权限不足或查询超时均不能直接当作登录失效。
 
 ## 采集
 

@@ -10,6 +10,10 @@
 
 首次使用时，请本人处理系统授权、浏览器首次设置和 CRM 登录。可以跳过导入其他浏览器数据。无需单独安装 Python 或 Node.js。
 
+需要登录时，Codex 会尝试打开 ego 普通窗口。登录后回到 Codex 回复「已登录」。没看到新窗口时，切到 ego，在地址栏输入 https://crm.wpglb.com/ 并回车。已有登录时，周报在后台整理，不打断当前操作。
+
+Windows 上若提示 “Please complete the onboarding process first”，请让助手按 [首次设置恢复步骤](references/install.md#Windows-首次设置仍被拦截) 重新打开 ego 首次设置并复查。该提示出现在 CRM 登录之前，无需重复安装周报。
+
 安装后说：
 
 > 使用 CRM 销售周报 Skill，帮我生成上周一至周日的个人销售周报。

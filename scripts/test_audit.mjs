@@ -18,6 +18,7 @@ function fixture(){
 test('installed files load and audit offline only',async()=>{
   const result=await check();
   assert.equal(result.offline,'ok');
+  assert.equal(result.ego,'unverified');
   assert.equal(result.crm,'unchecked');
 });
 test('date-only facts require a whole Beijing day, offset and fractional cutoffs are respected',()=>{
