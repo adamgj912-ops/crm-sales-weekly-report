@@ -1,6 +1,6 @@
 ---
 name: crm-sales-weekly-report
-description: 使用 ego 浏览器只读访问 crm.wpglb.com，首次引导安装、登录和数据校验，后续按当前账号可见范围生成销售个人或部门周报。适用于 CRM 销售周报、周工作总结与基于跟进记录的下周规划；不自动发送或修改 CRM。
+description: 安装或检查 CRM 销售周报 Skill 和 ego lite 运行环境，使用 ego 浏览器只读访问 crm.wpglb.com，按当前账号可见范围生成个人或部门销售周报。适用于 CRM 销售周报、周工作总结与基于跟进记录的下周规划；不自动发送或修改 CRM。
 ---
 
 # CRM 销售周报
@@ -14,6 +14,8 @@ description: 使用 ego 浏览器只读访问 crm.wpglb.com，首次引导安装
 按当前登录账号实际可见范围汇总，不固定人员名单。普通销售通常看个人，管理者可能看部门或更多；必须查看实际筛选和记录，不凭职务或上一账号推定权限。避免默认“个人跟进”漏掉部门范围，也不尝试越权扩展。
 
 ## 入口与按需资料
+
+仅安装、修复环境或检查登录时，按 [安装与自检](references/install.md) 处理，检查结束即停止，不启动采集。只有明确要求安装所需环境时才能自动安装缺失的 ego lite。日常生成周报不自动安装或升级软件。周报与核对均使用 ego 自带的 Node.js。
 
 1. 运行 `ego-browser skill`。缺少命令或无法启动时读 [安装指引](references/install.md)。已有 ego 就跳过安装。需要本机工具执行能力；没有时说明限制，不声称浏览器已连接。
 2. 首次或环境变化时读 [首次校验与复用](references/validation.md)。每次浏览器工作读 [ego 操作](references/ego-operations.md)，并以当前 CLI 输出为准；不要求另装 ego Skill。

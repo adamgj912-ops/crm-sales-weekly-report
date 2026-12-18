@@ -1,4 +1,4 @@
-"""Offline completeness gate. JSON stdin/file -> JSON stdout; no CRM/network access."""
+"""Frozen comparison baseline for development only. Never installed with the skill."""
 import argparse
 import json
 from collections import Counter, defaultdict

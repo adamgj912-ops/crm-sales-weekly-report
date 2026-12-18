@@ -12,7 +12,7 @@
 
 ~~~js
 const task = await useTaskSpace("CRM 销售周报");
-const {withReadOnly}=await import('/实际Skill目录/scripts/readonly.mjs');
+const {withReadOnly}=await import((await import('node:url')).pathToFileURL('/实际Skill目录/scripts/readonly.mjs').href);
 await withReadOnly(task, async page=>{
   const view=await page.snapshot();
   // 先检查当前页面，按实际可见控件选择后续动作。仅输出必要片段。

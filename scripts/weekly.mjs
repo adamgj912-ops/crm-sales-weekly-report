@@ -174,6 +174,6 @@ export async function runWeekly(task,{root,start,cutoff,resume,egoVersion='unkno
 export async function weeklyReport(task,options){
   const result=await runWeekly(task,options);
   const before=Date.now();
-  const summary=await prepare(result.dir,options.python);
+  const summary=await prepare(result.dir);
   return {...summary,dir:result.dir,prepareMs:Date.now()-before};
 }

@@ -1,7 +1,7 @@
 import {readFile,writeFile,rename} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
-import {spawnSync} from 'node:child_process';
+import {audit} from './audit.mjs';
 import {fileURLToPath} from 'node:url';
 import {lists,localTimestamp,verifyDates} from './queries.mjs';
 import {validatePages} from './table.mjs';
@@ -124,7 +124,7 @@ export function buildManifest(state,load){
   return manifest;
 }
 
-export async function prepare(dir,python='python3'){
+export async function prepare(dir){
   const read=async f=>JSON.parse(await readFile(join(dir,f+'.json'),'utf8'));
   const state=await read('run'), data=new Map();
   for(const [name,sum] of Object.entries(state.done)){
@@ -139,11 +139,8 @@ export async function prepare(dir,python='python3'){
     await rename(path+'.tmp',path);
   };
   await save('manifest.json',JSON.stringify(m));
-  const audit=spawnSync(python,['-B',fileURLToPath(new URL('./audit.py',import.meta.url)),join(dir,'manifest.json')],
-    {encoding:'utf8',maxBuffer:16*1024*1024});
-  if(![0,2].includes(audit.status)) throw Error('AUDIT_FAILED_OR_PYTHON_MISSING');
-  const result=JSON.parse(audit.stdout);
-  await save('audit.json',audit.stdout);
+  const result=audit(m);
+  await save('audit.json',JSON.stringify(result,null,2)+'\n');
   const {balances,categories,issues}=result;
   const summary={start:m.start,cutoff:m.cutoff,departments:state.departments?.length,
     elapsedMs:state.elapsedMs,rounds:state.rounds,errors:state.errors,categories,issues,
@@ -167,7 +164,7 @@ export async function prepare(dir,python='python3'){
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const summary=await prepare(resolve(process.argv[2]),process.argv[3]);
+  const summary=await prepare(resolve(process.argv[2]));
   console.log(JSON.stringify(summary));
   if(summary.issues.length) process.exitCode=2;
 }

@@ -40,12 +40,12 @@ const summary=await weeklyReport(task,{root:'/当前工作区绝对路径',egoVe
 console.log(summary);
 ```
 
-- 默认按北京时间本周一至运行开始。指定历史周时传 start、cutoff，例如 `2026-12-07T00:00:00+08:00` 和 `2026-12-13T23:59:59+08:00`。用 python 参数指定 Python 3 可执行文件。非整日起点、超一周、全历史盘点或未适配模块，按下文在保护内分项读取。
+- 默认按北京时间本周一至运行开始。指定历史周时传 start、cutoff，例如 `2026-12-07T00:00:00+08:00` 和 `2026-12-13T23:59:59+08:00`。非整日起点、超一周、全历史盘点或未适配模块，按下文在保护内分项读取。
 - 先看 errors、issues、pending、categories，再读 summary.dir 中的 brief.json。按证据编号查 manifest.json 与 audit.json。列表读取按创建或打卡时间，已包含截止日计划时间校验。日程、档案、打卡、录入分开陈述。责任人是查询时所见，不倒推为期末归属。列表里的数只用于对应入口，检查其他可见来源、权限、疑似重复与更正后再写正文。
 - 核对本轮 run.json 的菜单及可见筛选，优先查可直接读取的未结入口。快速入口只覆盖两张个人跟进、线索汇总、客户跟进、拜访打卡和跟进日程。若存在其他相关入口须继续查。个人视图、缺失菜单和未知结构均不能据此推断全量为零。
 - 同一任务、同一专用页、登录和范围未变化时，传 `resume:'本轮运行ID'` 只补未完成来源，先检查当前页面和具体失败原因。需要时在同一空间针对性修复一次，再调用原入口。切换账号、登录变化、页面重载或权限变化须使用新运行，不复用旧数据。只读保护异常、用户接管或失去控制立即停下。
 - 业务日期和阶段变化初始标为 pending。按报告主张定向查相关客户的历史，必要时用 queries.mjs 的 `await locateCustomer(page,实际客户代码)` 清除旧筛选、核对唯一命中，再按 ego 操作指南打开非零跟进次数核验客户及原文。能证明单个事件仍不意味着全量覆盖。无完整证据或确实受阻时写明范围和尝试结果，仅保留可复核的结论。
-- 补查结束，在本轮 manifest.json 逐项补入已验证的来源、页码和明细。只在覆盖有证据时替换对应 pending，仍缺范围则改为 blocked，记录失败及影响。保留原始排除说明与重复疑点，按下文重新运行 audit.py，输出为本轮 audit.json。以复核后的清单为准，brief.json 仅用于初筛。不要再调用 prepare 覆盖人工核对结果。存在未完成的可执行项继续处理，确实无法补齐才给不完整草稿。
+- 补查结束，在本轮 manifest.json 逐项补入已验证的来源、页码和明细。只在覆盖有证据时替换对应 pending，仍缺范围则改为 blocked，记录失败及影响。保留原始排除说明与重复疑点，按下文重新运行 auditFile，输出为本轮 audit.json。以复核后的清单为准，brief.json 仅用于初筛。不要再调用 prepare 覆盖人工核对结果。存在未完成的可执行项继续处理，确实无法补齐才给不完整草稿。
 
 ### 适配变化及分项补查
 
@@ -61,7 +61,7 @@ console.log(summary);
 下列示例中的 page 只指 withReadOnly 回调提供的受限对象，全部操作在回调内完成。用 page.calendarState() 读取页签和 previousRows。首个部门加载完后用 monthPlan 读 departments，逐个按实际名称用 page.action('department',name) 切换。核实加载信号，同数时单独核实。个人视图不传 department。跨月逐月调用，不重复采集相邻月份。
 
 ~~~js
-const {monthPlan,weeklyWindow,planDays} = await import('/实际Skill目录/scripts/calendar.mjs');
+const {monthPlan,weeklyWindow,planDays} = await import((await import('node:url')).pathToFileURL('/实际Skill目录/scripts/calendar.mjs').href);
 const windowDates=weeklyWindow(start,cutoff);
 const {days,departments}=await page.evaluate(monthPlan,{department:verifiedDept,month:'YYYY-MM'});
 const work=planDays(days,windowDates);
@@ -71,7 +71,7 @@ const work=planDays(days,windowDates);
 
 调用示例（ego Node环境，选择实际日期和页签后）：
 ```js
-const {checkpointDay} = await import('/实际Skill目录/scripts/calendar.mjs');
+const {checkpointDay} = await import((await import('node:url')).pathToFileURL('/实际Skill目录/scripts/calendar.mjs').href);
 const result = await checkpointDay(page, runDir+'/calendar', {
   expectedTotal: verifiedTotal, pageSize: verifiedPageSize, dayHeading: verifiedHeading,
   department: verifiedDept, tab: verifiedTab, previousRows
@@ -102,7 +102,13 @@ const result = await checkpointDay(page, runDir+'/calendar', {
 
 - 每个 source.name 唯一，records.source 必须与之对应。每个完整查询按同一粒度核对，页面数出的行数 = 保留明细 + 逐条排除。主表客户和一对多跟进拆为两个查询。每条记录显式给布尔 weekly_fact。只知日期可用 YYYY-MM-DD，仅整天已在范围内时使用。来源 namespace 表示相同的业务 ID 空间，多部门分页或不同查询共享同一空间时使用同名。
 - 同一事件跨模块展示，按可靠事件标识或已核实的客户、日期、执行人和原文映射生成一致 event_key，仅保留一条主记录。各来源 omitted 数组逐行记录 {kind:"duplicate",ref:保留的event_key,reason:依据} 或 {kind:"excluded",reason:原因及行标识}。不能确认的重复继续核查，仍有疑点标 blocked，不擅自合并。不同事项不能使用客户 ID 代替事件 ID。
-- 运行 `python3 <Skill目录>/scripts/audit.py <manifest.json>`。用 balances 逐来源核数，用 categories 分别检查五项。退出 2 先修可处理缺口，仍受阻的部分明确标注，保留其他独立已核实结论。not_visible 只表示权限范围，不作零。退出 0 仍需核对来源、语义、时间、跨模块重复和建议依据。回归运行 Python 测试及 `node --test scripts/test_calendar.mjs scripts/test_table.mjs`。
+- 在 ego-browser nodejs 中执行下列代码，使用本轮绝对路径，Windows 用正斜杠。核对本次返回的 complete、issues、balances 和 categories。失败时不能复用旧 audit.json。先修可处理缺口，仍受阻的部分明确标注，保留其他独立已核实结论。not_visible 只表示权限范围，不作零。即使 complete 为 true 仍需核对来源、语义、时间、跨模块重复和建议依据。
+
+~~~js
+const {pathToFileURL}=await import('node:url');
+const {auditFile}=await import(pathToFileURL('/实际Skill目录/scripts/audit.mjs').href);
+console.log(await auditFile('/本轮绝对目录/manifest.json'));
+~~~
 
 ## 测量
 
@@ -114,7 +120,7 @@ const result = await checkpointDay(page, runDir+'/calendar', {
 
 ```js
 // 在 ego-browser nodejs 中执行；复用本任务已有 task/page。
-const { extractTable, validatePages } = await import('/实际Skill目录/scripts/table.mjs');
+const { extractTable, validatePages } = await import((await import('node:url')).pathToFileURL('/实际Skill目录/scripts/table.mjs').href);
 const rows = await page.evaluate(extractTable, {
   headerSelector: '.vxe-table--main-wrapper table.vxe-table--header',
   bodySelector: '.vxe-table--main-wrapper table.vxe-table--body',
@@ -124,4 +130,4 @@ const rows = await page.evaluate(extractTable, {
 // 页码、总数、末页与筛选必须另从实际控件读取；不要推测填入。
 ```
 
-回归运行 `python3 scripts/test_audit.py` 和 `node --test scripts/test_*.mjs`。仅用合成数据，不连接 CRM。真实小样与离线测试分开记录。缺少 Python 时可先使用 runWeekly 采集，逐项按同一规则核验并说明。缺少请求拦截能力时禁止开始 CRM 采集。
+开发回归使用 `node --test scripts/test_*.mjs`，仅用合成数据，不连接 CRM。真实小样与离线测试分开记录。缺少请求拦截能力时禁止开始 CRM 采集。
