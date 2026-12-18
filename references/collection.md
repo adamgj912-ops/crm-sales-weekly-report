@@ -30,6 +30,25 @@
 
 ### 默认快速执行路线
 
+已用 ego 在专用 p1 确认登录后，普通周报先用下面的固定入口。实际替换目录、空间名和版本。Windows 的模块路径通过 node:url 的 pathToFileURL 转换。首次校验与权限检查仍按 validation.md 执行。
+
+```js
+const task=await useTaskSpace('CRM 销售周报');
+const {pathToFileURL}=await import('node:url');
+const {weeklyReport}=await import(pathToFileURL('/实际Skill目录/scripts/weekly.mjs').href);
+const summary=await weeklyReport(task,{root:'/当前工作区绝对路径',egoVersion:'当前版本'});
+console.log(summary);
+```
+
+- 默认按北京时间本周一至运行开始。指定历史周时传 start、cutoff，例如 `2026-12-07T00:00:00+08:00` 和 `2026-12-13T23:59:59+08:00`。用 python 参数指定 Python 3 可执行文件。非整日起点、超一周、全历史盘点或未适配模块，按下文在保护内分项读取。
+- 先看 errors、issues、pending、categories，再读 summary.dir 中的 brief.json。按证据编号查 manifest.json 与 audit.json。列表读取按创建或打卡时间，已包含截止日计划时间校验。日程、档案、打卡、录入分开陈述。责任人是查询时所见，不倒推为期末归属。列表里的数只用于对应入口，检查其他可见来源、权限、疑似重复与更正后再写正文。
+- 核对本轮 run.json 的菜单及可见筛选，优先查可直接读取的未结入口。快速入口只覆盖两张个人跟进、线索汇总、客户跟进、拜访打卡和跟进日程。若存在其他相关入口须继续查。个人视图、缺失菜单和未知结构均不能据此推断全量为零。
+- 同一任务、同一专用页、登录和范围未变化时，传 `resume:'本轮运行ID'` 只补未完成来源，先检查当前页面和具体失败原因。需要时在同一空间针对性修复一次，再调用原入口。切换账号、登录变化、页面重载或权限变化须使用新运行，不复用旧数据。只读保护异常、用户接管或失去控制立即停下。
+- 业务日期和阶段变化初始标为 pending。按报告主张定向查相关客户的历史，必要时用 queries.mjs 的 `await locateCustomer(page,实际客户代码)` 清除旧筛选、核对唯一命中，再按 ego 操作指南打开非零跟进次数核验客户及原文。能证明单个事件仍不意味着全量覆盖。无完整证据或确实受阻时写明范围和尝试结果，仅保留可复核的结论。
+- 补查结束，在本轮 manifest.json 逐项补入已验证的来源、页码和明细。只在覆盖有证据时替换对应 pending，仍缺范围则改为 blocked，记录失败及影响。保留原始排除说明与重复疑点，按下文重新运行 audit.py，输出为本轮 audit.json。以复核后的清单为准，brief.json 仅用于初筛。不要再调用 prepare 覆盖人工核对结果。存在未完成的可执行项继续处理，确实无法补齐才给不完整草稿。
+
+### 适配变化及分项补查
+
 - 先列出本次每个输出结论需要哪些字段与来源。覆盖要求不等于每条记录打开详情；来源足够就不重复读取。
 - 日程使用 `scripts/calendar.mjs` 的 weeklyWindow(start,cutoff) 和 planDays(days,window) 选非空日期。核对部门菜单和选中样式、月份、每日数字及页签合计。先记切换前所有 article 的 innerText 按换行拼接的 previousRows，切换后验证目标查询加载完成，再调用 checkpointDay。首日核对容量及卡片结构，个人模式传 personal:true 且不传 department。两种模式都要读取陪同页签，零条需核实。不能确认加载完成时停在该项。检查点限本轮同一范围，禁止整月重跑。
 - 不把全局 networkidle 当通用等待。现场曾因 chrome://new-tab-page 无关资源等待10秒超时；优先目标查询完成信号、页签数字、目标页码及行数。查询切换后必须先验证加载完成再取 expectedTotal，禁止沿用上一日期/部门总数。无法区分同总数旧数据时恢复读取观察，不能用更短等待牺牲正确性。
@@ -105,4 +124,4 @@ const rows = await page.evaluate(extractTable, {
 // 页码、总数、末页与筛选必须另从实际控件读取；不要推测填入。
 ```
 
-回归运行 `python3 scripts/test_audit.py` 和 `node --test scripts/test_readonly.mjs scripts/test_table.mjs scripts/test_calendar.mjs`。仅用合成数据，不连接 CRM。真实小样与离线测试分开记录。缺少 Python 时逐项按同一规则核验并说明。缺少请求拦截能力时禁止开始 CRM 采集。
+回归运行 `python3 scripts/test_audit.py` 和 `node --test scripts/test_*.mjs`。仅用合成数据，不连接 CRM。真实小样与离线测试分开记录。缺少 Python 时可先使用 runWeekly 采集，逐项按同一规则核验并说明。缺少请求拦截能力时禁止开始 CRM 采集。

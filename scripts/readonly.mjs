@@ -1,6 +1,7 @@
 // For a dedicated, already authenticated ego page. No API calls or request replay.
 import {readCalendarPage,monthPlan,calendarReady} from './calendar.mjs';
 import {extractTable,tableReady,tableLast} from './table.mjs';
+import {readView} from './view.mjs';
 const origin = 'https://crm.wpglb.com';
 const paths = new Set([
   'GET /api/wpglb-auth/oauth/user-info',
@@ -47,9 +48,11 @@ export function allowedRequest({request,resourceType}) {
 const sessions=new WeakMap();
 const busy=new Set();
 const quarantined=new Set();
-// These observed telemetry and icon requests are still denied. Only their
+// These observed home metadata, telemetry and icon requests are still denied. Only their
 // absence is non-fatal to the report.
 const optionalResources=new Set([
+  'HEAD https://crm.wpglb.com/',
+  'HEAD https://crm.wpglb.com/index.html',
   'POST https://admin.wpglb.com/logstash/logHandle/traceList',
   'POST https://admin.wpglb.com/logstash/eventLog/eventReport',
   'OPTIONS https://admin.wpglb.com/logstash/logHandle/traceList',
@@ -87,13 +90,14 @@ function target(action,value,index) {
       if(/^跟进详情_[1-9]\d*$/.test(value)) return 'text="'+value+'"';
       break;
     case 'search': return 'loc=role:button[name="搜索"]';
+    case 'resetFilters': return 'loc=role:button[name="重置"]';
     case 'nextTable': return '.vxe-pager--next-btn';
     case 'nextCalendar': return 'li[title="下一页"] button';
     case 'calendarDetail': return at('article button:has-text("查看详情")');
     case 'closeDetail': return 'loc=role:button[name="关 闭"]';
     case 'department':
       if(/^[\p{L}\p{N} ()（）-]{1,60}$/u.test(value))
-        return '[aria-label="事业部切换"] button:has-text("'+value+'")';
+        return '[aria-label="事业部切换"] button:text-is("'+value+'")';
       break;
     case 'month':
       if(['上个月','下个月'].includes(value)) return 'button[aria-label="'+value+'"]';
@@ -102,8 +106,10 @@ function target(action,value,index) {
       if(/^\d{4}年\d{1,2}月\d{1,2}日日程$/.test(value)) return 'button[aria-label="'+value+'"]';
       break;
     case 'dateStart': return at('form input[placeholder="开始日期"]');
+    case 'earlierDates': return '.ant-picker-dropdown:not(.ant-picker-dropdown-hidden) .ant-picker-panel:first-child .ant-picker-header-prev-btn';
+    case 'laterDates': return '.ant-picker-dropdown:not(.ant-picker-dropdown-hidden) .ant-picker-panel:last-child .ant-picker-header-next-btn';
     case 'date':
-      if(/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'td[title="'+value+'"].ant-picker-cell-in-view';
+      if(/^\d{4}-\d{2}-\d{2}$/.test(value)) return '.ant-picker-dropdown:not(.ant-picker-dropdown-hidden) td[title="'+value+'"].ant-picker-cell-in-view';
       break;
     case 'calendarPage':
       if(/^[1-9]\d*$/.test(value)) return 'li[title="'+value+'"]';
@@ -154,18 +160,56 @@ async function run(raw,work,key) {
     check();
   };
   const blocked=new Set();
-  async function drain(){
+  // Match only the lifecycle of allowlisted UI reads. Never report request data.
+  const pending=new Map(), completed=new Map();
+  let sequence=0, tracking=false, latestMark=0, viewingSchedule=false;
+  let draining=Promise.resolve();
+  function drain(){
+    draining=draining.then(readEvents);
+    return draining;
+  }
+  async function readEvents(){
     for(const e of await raw.events()){
+      if(tracking && e.method.startsWith('Network.')){
+        const id=e.params.requestId, item=pending.get(id);
+        if(!item) continue;
+        if(e.method==='Network.responseReceived') item.status=e.params.response.status;
+        if(e.method==='Network.loadingFinished'||e.method==='Network.loadingFailed'){
+          pending.delete(id);
+          completed.set(item.key,{seq:Math.max(item.seq,completed.get(item.key)?.seq||0),
+            lastFailure:(!item.overlap&&e.method==='Network.loadingFinished'&&item.status===200)?
+              completed.get(item.key)?.lastFailure||0:Math.max(item.seq,completed.get(item.key)?.lastFailure||0)});
+        }
+        continue;
+      }
       if(e.method!=='Fetch.requestPaused') continue;
       const {requestId,request,resourceType}=e.params;
-      if(allowedRequest(e.params)) await raw.cdp('Fetch.continueRequest',{requestId});
+      if(allowedRequest(e.params)){
+        const path=new URL(request.url).pathname;
+        if(tracking && e.params.networkId && path.startsWith('/api/wpglb-crm/')){
+          const key=path.slice('/api/wpglb-crm/'.length);
+          // The calendar loads both tabs in one action. A request from before
+          // this action, or a failure in either tab, still invalidates the result.
+          const overlap=[...pending.values()].some(x=>x.key===key&&
+            (key!=='crmSchedule/getSchedulePage'||x.seq<=latestMark));
+          pending.set(e.params.networkId,{key,seq:++sequence,overlap});
+        }
+        await raw.cdp('Fetch.continueRequest',{requestId});
+      }
       else {
         await raw.cdp('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});
         const u=new URL(request.url);
-        const optional=optionalResources.has(request.method+' '+u.origin+u.pathname);
+        // The schedule dialog fetches attachment metadata separately. Block it
+        // even when the independently verified text is sufficient for the report.
+        if(viewingSchedule&&resourceType==='XHR'&&request.method==='POST'&&
+           request.url===origin+'/api/wpglb-oss/fileStorage/listFileByCode'&&
+           !Object.keys(request.headers||{}).some(k=>/^x-(?:http-)?method(?:-override)?$/i.test(k))) continue;
+        const optional=optionalResources.has(request.method+' '+u.origin+u.pathname)&&
+          (request.method!=='HEAD'||(resourceType==='XHR'&&request.url===origin+u.pathname));
         if(!optional && (['XHR','Fetch','Document'].includes(resourceType) ||
            u.pathname.startsWith('/api/') || !['GET','HEAD','OPTIONS'].includes(request.method)))
-          blocked.add(request.method+' '+resourceType);
+          blocked.add(request.method+' '+resourceType+' '+(u.origin===origin?
+            (/^\/(?:index\.html)?$/.test(u.pathname)?'home':u.pathname.startsWith('/api/')?'api':'other'):'external'));
       }
     }
   }
@@ -186,8 +230,25 @@ async function run(raw,work,key) {
     throw Error('READ_ONLY_WAIT_TIMEOUT');
   };
   const page=Object.freeze({
-    evaluate(fn,args){
-      if(![readCalendarPage,monthPlan,extractTable,tableLast].includes(fn)) throw Error('READ_ONLY_READER_DENIED');
+    async mark(){
+      await checkPage();
+      if(!tracking){
+        await raw.cdp('Network.enable');
+        tracking=true;
+      }
+      try{await drain()}catch{throw stop()}
+      check();
+      latestMark=sequence;
+      return sequence;
+    },
+    finishedSince(mark){
+      check();
+      const current=[...completed].filter(([,v])=>v.seq>mark);
+      return Object.fromEntries(current.filter(([key])=>![...pending.values()].some(p=>p.key===key))
+        .map(([k,v])=>[k,v.lastFailure<=mark]));
+    },
+    evaluate(fn,args={}){
+      if(![readCalendarPage,monthPlan,extractTable,tableLast,readView].includes(fn)) throw Error('READ_ONLY_READER_DENIED');
       return call('evaluate',fn,args);
     },
     waitForFunction(fn,args){
@@ -195,7 +256,11 @@ async function run(raw,work,key) {
       return wait(fn,args);
     },
     snapshot:()=>call('snapshot',{scope:'full_page'}),
-    action:(name,value='',index=0)=>click(target(name,value,index)),
+    action:(name,value='',index=0)=>{
+      const sel=target(name,value,index);
+      viewingSchedule=name==='calendarDetail';
+      return click(sel);
+    },
     async followDetails(row){
       const sel=await call('evaluate',followButton,row);
       if(!sel) throw Error('FOLLOW_BUTTON_NOT_VERIFIED');
@@ -252,6 +317,7 @@ async function run(raw,work,key) {
     if(failure) throw failure;
     try {
       await drain();
+      if(tracking) await raw.cdp('Network.disable');
       await raw.cdp('Fetch.disable');
     } catch { throw stop() }
     if(blocked.size) throw Error('READ_ONLY_REQUEST_DENIED: '+[...blocked].join(', '));

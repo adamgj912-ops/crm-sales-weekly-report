@@ -38,8 +38,9 @@ export function validatePages(pages, expectedTotal) {
 export function tableReady({number,total,size}) {
   const active=document.querySelector('.vxe-pager--num-btn.is--active');
   const rows=document.querySelectorAll('.vxe-table--main-wrapper tbody > tr');
-  return (!active?total<=size:Number(active.textContent)===number) &&
-    document.body.innerText.includes('共 '+total+' 条记录')&&!document.querySelector('.vxe-table.is--loading')&&
+  const pagers=document.querySelectorAll('.vxe-pager');
+  return (!active?total<=size:Number(active.textContent)===number) && pagers.length===1 &&
+    Number(pagers[0].innerText.match(/共\s*(\d+)\s*条记录/)?.[1])===total&&!document.querySelector('.vxe-table.is--loading')&&
     rows.length===Math.min(size,total-size*(number-1));
 }
 
@@ -49,7 +50,7 @@ export function tableLast(){
 }
 
 // Call after confirming the VXE selectors, query and first page in the visible view.
-export async function collectTable(page,{fields,total,size=20,runId,queryKey,onPage=async()=>{},resume=[]}) {
+export async function collectTable(page,{fields,total,size=20,runId,queryKey,onPage=async()=>{},resume=[],next}) {
   if(!Number.isInteger(total)||total<0||!Number.isInteger(size)||size<1) throw Error('TABLE_QUERY');
   if(!fields||!Object.keys(fields).length) throw Error('TABLE_FIELDS');
   const scoped=[runId,queryKey].every(x=>typeof x==='string'&&x.trim());
@@ -73,7 +74,7 @@ export async function collectTable(page,{fields,total,size=20,runId,queryKey,onP
     const item={number,rows,last,scope};
     pages.push(item);
     await onPage(item);
-    if(!last) await page.action('nextTable');
+    if(!last) await (next?next(number+1):page.action('nextTable'));
   }
   validatePages(pages,total);
   return pages;

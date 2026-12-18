@@ -44,7 +44,7 @@ export function reconcile(pages) {
 }
 
 export async function collectDay(page, {expectedTotal, pageSize=10, dayHeading, tab, department, personal=false,
-  previousRows, resume=[], onPage = async()=>{}} = {}) {
+  previousRows, resume=[], onPage = async()=>{}, next} = {}) {
   guarded(page);
   if(!Number.isInteger(expectedTotal)||expectedTotal<0||!dayHeading||!tab||Boolean(department)===personal||
      !Number.isInteger(pageSize)||pageSize<1) throw Error('VERIFIED_QUERY_REQUIRED');
@@ -63,7 +63,7 @@ export async function collectDay(page, {expectedTotal, pageSize=10, dayHeading, 
     pages.push(data); await onPage({number:n+1,...data});
     if(!data.next) return {rows:reconcile(pages),pages:pages.length,total:data.total};
     if((n+1)*pageSize>=expectedTotal) throw Error('EXTRA_PAGE');
-    await page.action('nextCalendar');
+    await (next?next(n+2):page.action('nextCalendar'));
   }
   throw Error('PAGE_LIMIT_REACHED');
 }
